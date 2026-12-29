@@ -1,4 +1,144 @@
-"""Manage dealing, betting rounds and showdown for a single hand.
+"""Run one no-limit community-card hand without a UI or agent dependency."""
 
-The engine owns HandState and provides a PlayerView for each decision.
-"""
+from typing import Protocol, Sequence
+
+from .cards import Card, Deck
+from .rules import TexasHoldem
+from .rules.betting import NoLimitRound
+from .rules.pots import payouts
+from .rules.ranking import HandValue
+from .state import Action, PlayerView, Seat
+
+
+class CommunityRules(Protocol):
+    """Variants can change the deal and how private and public cards combine."""
+
+    hole_count: int
+    streets: tuple[tuple[str, int], ...]
+    max_players: int
+
+    def evaluate(self, hole: Sequence[Card], board: Sequence[Card]) -> HandValue: ...
+
+
+class Hand:
+    """Seats are numbered clockwise from zero. Pass only view() to the actor."""
+
+    def __init__(
+        self,
+        stacks: Sequence[int] = (200, 200),
+        *,
+        button: int = 0,
+        small_blind: int = 1,
+        big_blind: int = 2,
+        seed: int | None = None,
+        rules: CommunityRules = TexasHoldem(),
+    ):
+        self._deck = Deck(seed=seed)
+        self._streets = tuple(rules.streets)
+        hole_count = rules.hole_count
+        if type(hole_count) is not int or hole_count < 1:
+            raise ValueError("Expected a positive number of hole cards")
+        if not self._streets or self._streets[0][1] != 0 or any(
+            type(count) is not int or count < 0 for _, count in self._streets
+        ):
+            raise ValueError("Expected a card-free opening street and nonnegative counts")
+
+        # Reserve one burn card for every street after the opening round.
+        reserved = sum(1 + count for _, count in self._streets[1:])
+        capacity = min(rules.max_players, (len(self._deck) - reserved) // hole_count)
+        if capacity < 2:
+            raise ValueError("Deck too small for two players under these rules")
+        n = len(stacks)
+        if not 2 <= n <= capacity:
+            raise ValueError(f"Expected 2 to {capacity} players")
+        if type(button) is not int or not 0 <= button < n:
+            raise ValueError("Invalid button seat")
+        if any(type(x) is not int or x <= 0 for x in (*stacks, small_blind, big_blind)):
+            raise ValueError("Stacks and blinds must be positive integer chips")
+        if small_blind >= big_blind:
+            raise ValueError("Small blind must be smaller than big blind")
+
+        self._rules = rules
+        self._seats = [Seat(stack) for stack in stacks]
+        self._button = button
+        self._big_blind = big_blind
+        self._street = 0
+        self._board: list[Card] = []
+        self.awards: tuple[int, ...] | None = None
+        self._deck.shuffle()
+
+        sb = button if n == 2 else (button + 1) % n
+        bb = (sb + 1) % n
+        for i, blind in ((sb, small_blind), (bb, big_blind)):
+            seat = self._seats[i]
+            seat.commit(min(blind, seat.stack))
+
+        holes: list[list[Card]] = [[] for _ in stacks]
+        for _ in range(hole_count):
+            for offset in range(1, n + 1):
+                holes[(button + offset) % n].append(self._deck.deal())
+        self._holes = tuple(tuple(cards) for cards in holes)
+        self._round = NoLimitRound(self._seats, bb + 1, big_blind, preflop=True)
+        self._advance()
+
+    @property
+    def stacks(self) -> tuple[int, ...]:
+        return tuple(s.stack for s in self._seats)
+
+    @property
+    def board(self) -> tuple[Card, ...]:
+        return tuple(self._board)
+
+    @property
+    def finished(self) -> bool:
+        return self.awards is not None
+
+    def view(self) -> PlayerView:
+        i = self._round.actor
+        if i is None:
+            raise ValueError("Hand is over")
+        return PlayerView(
+            seat=i,
+            button=self._button,
+            street=self._streets[self._street][0],
+            hole=self._holes[i],
+            board=self.board,
+            stacks=self.stacks,
+            bets=tuple(s.bet for s in self._seats),
+            contributions=tuple(s.contribution for s in self._seats),
+            folded=tuple(s.folded for s in self._seats),
+            legal=self._round.legal_actions(),
+        )
+
+    def act(self, seat: int, action: Action) -> None:
+        """Apply one decision and run out any streets requiring no decisions."""
+        self._round.act(seat, action)
+        self._advance()
+
+    def _advance(self) -> None:
+        while self._round.actor is None:
+            live = [i for i, s in enumerate(self._seats) if not s.folded]
+            if len(live) == 1 or self._street == len(self._streets) - 1:
+                self._settle(live)
+                return
+            self._street += 1
+            _, count = self._streets[self._street]
+            self._deck.deal()  # Burn before revealing community cards.
+            self._board.extend(self._deck.deal() for _ in range(count))
+            for seat in self._seats:
+                seat.bet = 0
+            self._round = NoLimitRound(
+                self._seats, self._button + 1, self._big_blind, preflop=False
+            )
+
+    def _settle(self, live: list[int]) -> None:
+        chips = tuple(s.contribution for s in self._seats)
+        if len(live) == 1:
+            self.awards = tuple(
+                sum(chips) if i == live[0] else 0 for i in range(len(chips))
+            )
+        else:
+            scores = {i: self._rules.evaluate(self._holes[i], self.board) for i in live}
+            self.awards = payouts(chips, scores, self._button)
+        for seat, award in zip(self._seats, self.awards):
+            seat.stack += award
