@@ -3,7 +3,8 @@
 from copy import copy
 from dataclasses import dataclass
 from enum import Enum, IntEnum
-from random import Random
+
+from .randomness import make_rng
 
 
 class Suit(Enum):
@@ -51,9 +52,7 @@ class Deck:
     """A standard deck. Call shuffle() before play for a random deal."""
 
     def __init__(self, *, seed: int | None = None) -> None:
-        if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int)):
-            raise TypeError("seed must be an int or None")
-        self._rng = Random(seed)
+        self._rng = make_rng(seed)
         self.reset()
 
     def __copy__(self) -> "Deck":

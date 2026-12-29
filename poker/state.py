@@ -43,6 +43,7 @@ class LegalActions:
 class PlayerView:
     """Only information available to the acting seat, in clockwise seat order."""
 
+    decision_id: int
     seat: int
     button: int
     street: str

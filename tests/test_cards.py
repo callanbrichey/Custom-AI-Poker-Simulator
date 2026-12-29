@@ -1,6 +1,7 @@
 import unittest
 from copy import copy
 from dataclasses import FrozenInstanceError
+from typing import Any
 
 from poker.cards import Card, Deck, Rank, Suit
 
@@ -25,17 +26,19 @@ class CardTests(unittest.TestCase):
         self.assertIn(Card(Rank.ACE, Suit.HEARTS), {ace})
         self.assertNotEqual(ace, Card(Rank.ACE, Suit.CLUBS))
         with self.assertRaises(FrozenInstanceError):
-            ace.rank = Rank.TWO
+            setattr(ace, "rank", Rank.TWO)
         with self.assertRaises(FrozenInstanceError):
-            ace.suit = Suit.CLUBS
+            setattr(ace, "suit", Suit.CLUBS)
 
     def test_invalid_ranks(self):
-        for rank in (None, 1, 14, 15, 14.0, True, "ACE", Suit.CLUBS, []):
+        invalid: tuple[Any, ...] = (None, 1, 14, 15, 14.0, True, "ACE", Suit.CLUBS, [])
+        for rank in invalid:
             with self.subTest(rank=rank), self.assertRaisesRegex(TypeError, "rank"):
                 Card(rank, Suit.HEARTS)
 
     def test_invalid_suits(self):
-        for suit in (None, "hearts", "stars", Rank.ACE, 1, {}):
+        invalid: tuple[Any, ...] = (None, "hearts", "stars", Rank.ACE, 1, {})
+        for suit in invalid:
             with self.subTest(suit=suit), self.assertRaisesRegex(TypeError, "suit"):
                 Card(Rank.ACE, suit)
 
@@ -101,7 +104,8 @@ class DeckTests(unittest.TestCase):
                 self.assertNotEqual(hands[0], hands[1])
 
     def test_invalid_seeds(self):
-        for seed in (True, False, 1.0, float("nan"), "42", b"42", []):
+        invalid: tuple[Any, ...] = (True, False, 1.0, float("nan"), "42", b"42", [])
+        for seed in invalid:
             with self.subTest(seed=seed), self.assertRaisesRegex(TypeError, "seed"):
                 Deck(seed=seed)
 

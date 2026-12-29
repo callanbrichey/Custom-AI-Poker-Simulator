@@ -1,9 +1,9 @@
 """Coordinate consecutive hands at a Hold'em table."""
 
 from dataclasses import replace
-from random import Random
 
 from .engine import Hand
+from .randomness import make_rng
 from .settings import TableSettings
 
 
@@ -15,11 +15,23 @@ class Table:
 
     def __init__(self, settings: TableSettings, *, seed: int | None = None):
         self._settings = settings
-        self._rng = Random(seed)
-        self.hand_number = 1
-        self.seat_ids = tuple(range(len(settings.stacks)))
+        self._rng = make_rng(seed)
+        self._hand_number = 1
+        self._seat_ids = tuple(range(len(settings.stacks)))
         self._button = 0
-        self.hand = Hand(settings=settings, seed=self._rng.getrandbits(64))
+        self._hand = Hand(settings=settings, seed=self._rng.getrandbits(64))
+
+    @property
+    def hand(self) -> Hand:
+        return self._hand
+
+    @property
+    def hand_number(self) -> int:
+        return self._hand_number
+
+    @property
+    def seat_ids(self) -> tuple[int, ...]:
+        return self._seat_ids
 
     def next_hand(self) -> Hand:
         """Carry forward chips and move the big blind to the next live player."""
@@ -34,13 +46,13 @@ class Table:
         next_bb = next((i for i, seat in enumerate(live) if seat > old_bb), 0)
         button = (next_bb - (1 if len(live) == 2 else 2)) % len(live)
         settings = replace(self._settings, stacks=tuple(stacks[i] for i in live))
-        self.hand = Hand(
+        self._hand = Hand(
             settings=settings,
             hand_number=self.hand_number + 1,
             button=button,
             seed=self._rng.getrandbits(64),
         )
-        self.seat_ids = tuple(self.seat_ids[i] for i in live)
+        self._seat_ids = tuple(self._seat_ids[i] for i in live)
         self._button = button
-        self.hand_number += 1
+        self._hand_number += 1
         return self.hand

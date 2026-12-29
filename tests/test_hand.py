@@ -20,12 +20,13 @@ class HandTests(unittest.TestCase):
         before = hand.view()
         invalid: Any = SimpleNamespace(kind=ActionType.RAISE, amount=4.25)
         with self.assertRaises(TypeError):
-            hand.act(0, invalid)
+            hand.act(0, invalid, decision_id=hand.view().decision_id)
         self.assertEqual(hand.view(), before)
-        hand.act(0, Action(ActionType.RAISE, 4))
-        hand.act(1, CALL)
+        hand.act(0, Action(ActionType.RAISE, 4), decision_id=hand.view().decision_id)
+        hand.act(1, CALL, decision_id=hand.view().decision_id)
         while not hand.finished:
-            hand.act(hand.view().seat, CHECK)
+            view = hand.view()
+            hand.act(view.seat, CHECK, decision_id=view.decision_id)
         self.assertEqual(sum(hand.stacks), 400)
         self.assertTrue(all(type(stack) is int for stack in hand.stacks))
 
@@ -40,7 +41,8 @@ class HandTests(unittest.TestCase):
     def test_holdem_table_limit(self):
         hand = Hand((1,) * 8)
         for _ in range(6):
-            hand.act(hand.view().seat, CALL)
+            view = hand.view()
+            hand.act(view.seat, CALL, decision_id=view.decision_id)
         self.assertTrue(hand.finished)
         with self.assertRaisesRegex(ValueError, "2 to 8"):
             Hand((1,) * 9)
@@ -61,7 +63,8 @@ class HandTests(unittest.TestCase):
         rules.hole_count = 4
         hand = Hand((1,) * 11, rules=rules)
         for _ in range(9):
-            hand.act(hand.view().seat, CALL)
+            view = hand.view()
+            hand.act(view.seat, CALL, decision_id=view.decision_id)
         self.assertTrue(hand.finished)
         self.assertEqual(len(hand.board), 5)
         self.assertEqual(sum(hand.stacks), 11)
@@ -81,11 +84,11 @@ class HandTests(unittest.TestCase):
 
         hand = Hand(rules=OneCardGame(), seed=3)
         self.assertEqual(len(hand.view().hole), 1)
-        hand.act(0, CALL)
-        hand.act(1, CHECK)
+        hand.act(0, CALL, decision_id=hand.view().decision_id)
+        hand.act(1, CHECK, decision_id=hand.view().decision_id)
         self.assertEqual(hand.view().street, "board")
-        hand.act(1, CHECK)
-        hand.act(0, CHECK)
+        hand.act(1, CHECK, decision_id=hand.view().decision_id)
+        hand.act(0, CHECK, decision_id=hand.view().decision_id)
         self.assertTrue(hand.finished)
         self.assertEqual(len(hand.board), 4)
 
@@ -100,10 +103,10 @@ class HandTests(unittest.TestCase):
         self.assertEqual(opening.bets, (2, 1))
         self.assertEqual(opening.hole, holes[1])
         self.assertEqual(opening.pot, 3)
-        hand.act(1, CALL)
+        hand.act(1, CALL, decision_id=hand.view().decision_id)
         self.assertEqual(hand.view().hole, holes[0])
         self.assertEqual(hand.view().legal.min_target, 4)
-        hand.act(0, CHECK)
+        hand.act(0, CHECK, decision_id=hand.view().decision_id)
         board = (*cards[5:8], cards[9], cards[11])
         for name, count in (("flop", 3), ("turn", 4), ("river", 5)):
             for seat in (0, 1):
@@ -112,7 +115,7 @@ class HandTests(unittest.TestCase):
                 self.assertEqual(view.board, board[:count])
                 self.assertEqual(view.bets, (0, 0))
                 self.assertEqual(view.legal.kinds, {ActionType.CHECK, ActionType.BET})
-                hand.act(seat, CHECK)
+                hand.act(seat, CHECK, decision_id=hand.view().decision_id)
         self.assertTrue(hand.finished)
         self.assertEqual(opening.board, ())
         scores = [TexasHoldem.evaluate(h, board) for h in holes]
@@ -126,21 +129,21 @@ class HandTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             hand.view()
         with self.assertRaises(ValueError):
-            hand.act(0, CHECK)
+            hand.act(0, CHECK, decision_id=view.decision_id)
 
     def test_multiway_raises_and_postflop_bet(self):
         hand = Hand((100, 100, 100, 100), button=2)
         self.assertEqual(hand.view().bets, (2, 0, 0, 1))
-        hand.act(1, Action(ActionType.RAISE, 7))
+        hand.act(1, Action(ActionType.RAISE, 7), decision_id=hand.view().decision_id)
         self.assertEqual(hand.view().legal.min_target, 12)
-        hand.act(2, FOLD)
-        hand.act(3, CALL)
-        hand.act(0, CALL)
+        hand.act(2, FOLD, decision_id=hand.view().decision_id)
+        hand.act(3, CALL, decision_id=hand.view().decision_id)
+        hand.act(0, CALL, decision_id=hand.view().decision_id)
         self.assertEqual(hand.view().pot, 21)
-        hand.act(3, Action(ActionType.BET, 10))
+        hand.act(3, Action(ActionType.BET, 10), decision_id=hand.view().decision_id)
         self.assertEqual(hand.view().legal.min_target, 20)
-        hand.act(0, FOLD)
-        hand.act(1, FOLD)
+        hand.act(0, FOLD, decision_id=hand.view().decision_id)
+        hand.act(1, FOLD, decision_id=hand.view().decision_id)
         self.assertEqual(hand.stacks, (93, 93, 100, 114))
         self.assertEqual(len(hand.board), 3)
 
@@ -155,7 +158,7 @@ class HandTests(unittest.TestCase):
             (0, Action(ActionType.BET, 5)),
         ]:
             with self.assertRaises(ValueError):
-                hand.act(seat, action)
+                hand.act(seat, action, decision_id=hand.view().decision_id)
             self.assertEqual(hand.view(), before)
         invalid_actions: list[tuple[ActionType, Any]] = [
             (ActionType.CALL, 2),
@@ -167,7 +170,7 @@ class HandTests(unittest.TestCase):
         for kind, amount in invalid_actions:
             with self.assertRaises(ValueError):
                 Action(kind, amount)
-        hand.act(0, FOLD)
+        hand.act(0, FOLD, decision_id=hand.view().decision_id)
         self.assertEqual(hand.stacks, (199, 201))
         self.assertEqual(hand.board, ())
 
@@ -180,25 +183,31 @@ class HandTests(unittest.TestCase):
             self.assertLessEqual(abs(hand.stacks[0] - stacks[0]), 1)
         hand = Hand((100, 2))
         self.assertEqual(hand.view().legal.kinds, {ActionType.CALL, ActionType.FOLD})
-        hand.act(0, CALL)
+        hand.act(0, CALL, decision_id=hand.view().decision_id)
         self.assertTrue(hand.finished)
 
     def test_short_all_in_call_returns_uncalled_excess(self):
         hand = Hand((100, 13), seed=2)
-        hand.act(0, Action(ActionType.RAISE, 100))
+        hand.act(0, Action(ActionType.RAISE, 100), decision_id=hand.view().decision_id)
         self.assertEqual(hand.view().legal.call_cost, 11)
-        hand.act(1, CALL)
+        hand.act(1, CALL, decision_id=hand.view().decision_id)
         self.assertGreaterEqual(hand.stacks[0], 87)
         self.assertEqual(sum(hand.stacks), 113)
 
     def test_short_raises_reopen_only_when_cumulative_increase_is_full(self):
         for target, reopened in ((17, False), (18, True)):
             hand = Hand((13, target, 100, 100))
-            hand.act(3, Action(ActionType.RAISE, 10))
+            hand.act(
+                3, Action(ActionType.RAISE, 10), decision_id=hand.view().decision_id
+            )
             self.assertEqual(hand.view().legal.min_target, 13)
-            hand.act(0, Action(ActionType.RAISE, 13))
-            hand.act(1, Action(ActionType.RAISE, target))
-            hand.act(2, CALL)
+            hand.act(
+                0, Action(ActionType.RAISE, 13), decision_id=hand.view().decision_id
+            )
+            hand.act(
+                1, Action(ActionType.RAISE, target), decision_id=hand.view().decision_id
+            )
+            hand.act(2, CALL, decision_id=hand.view().decision_id)
             self.assertEqual(ActionType.RAISE in hand.view().legal.kinds, reopened)
             if reopened:
                 self.assertEqual(hand.view().legal.min_target, 26)

@@ -1,14 +1,19 @@
 """Run one community-card hand without a UI or agent dependency."""
 
+from itertools import count
+from threading import Lock
 from typing import Protocol, Sequence
 
 from .cards import Card, Deck
 from .rules import TexasHoldem
 from .rules.betting import BettingRound
-from .settings import SettingsError, TableSettings
 from .rules.pots import payouts
 from .rules.ranking import HandValue
+from .settings import SettingsError, TableSettings
 from .state import Action, PlayerView, Seat
+
+# Process-wide so delayed responses cannot match the opening of another hand.
+_decision_ids = count(1)
 
 
 class CommunityRules(Protocol):
@@ -79,7 +84,9 @@ class Hand:
         self._button = button
         self._street = 0
         self._board: list[Card] = []
-        self.awards: tuple[int, ...] | None = None
+        self._awards: tuple[int, ...] | None = None
+        self._lock = Lock()
+        self._decision_id = next(_decision_ids)
         self._deck.shuffle()
 
         sb = button if n == 2 else (button + 1) % n
@@ -87,16 +94,20 @@ class Hand:
         for seat in self._seats:
             seat.commit(min(settings.ante, seat.stack))
             seat.bet = 0  # Antes fund the pot without reducing the price to call.
+        blind_shortfall = 0
         for i, blind in ((sb, settings.small_blind), (bb, settings.big_blind)):
             seat = self._seats[i]
             seat.commit(min(blind, seat.stack))
+            blind_shortfall += blind - seat.bet
 
         holes: list[list[Card]] = [[] for _ in stacks]
         for _ in range(hole_count):
             for offset in range(1, n + 1):
                 holes[(button + offset) % n].append(self._deck.deal())
         self._holes = tuple(tuple(cards) for cards in holes)
-        self._round = BettingRound(self._seats, bb + 1, settings, street=0)
+        self._round = BettingRound(
+            self._seats, bb + 1, settings, street=0, blind_shortfall=blind_shortfall
+        )
         self._advance()
 
     @property
@@ -112,14 +123,24 @@ class Hand:
         return tuple(self._board)
 
     @property
+    def awards(self) -> tuple[int, ...] | None:
+        """Gross chips returned to each seat, including uncalled amounts."""
+        return self._awards
+
+    @property
     def finished(self) -> bool:
-        return self.awards is not None
+        return self._awards is not None
 
     def view(self) -> PlayerView:
+        with self._lock:
+            return self._snapshot()
+
+    def _snapshot(self) -> PlayerView:
         i = self._round.actor
         if i is None:
             raise ValueError("Hand is over")
         return PlayerView(
+            decision_id=self._decision_id,
             seat=i,
             button=self._button,
             street=self._streets[self._street][0],
@@ -132,10 +153,14 @@ class Hand:
             legal=self._round.legal_actions(),
         )
 
-    def act(self, seat: int, action: Action) -> None:
-        """Apply one decision and run out any streets requiring no decisions."""
-        self._round.act(seat, action)
-        self._advance()
+    def act(self, seat: int, action: Action, *, decision_id: int) -> None:
+        """Submit the ID from the view used to choose this action, exactly once."""
+        with self._lock:
+            if type(decision_id) is not int or decision_id != self._decision_id:
+                raise ValueError("Stale decision")
+            self._round.act(seat, action)
+            self._decision_id = next(_decision_ids)
+            self._advance()
 
     def _advance(self) -> None:
         while self._round.actor is None:
@@ -156,11 +181,12 @@ class Hand:
     def _settle(self, live: list[int]) -> None:
         chips = tuple(s.contribution for s in self._seats)
         if len(live) == 1:
-            self.awards = tuple(
+            awards = tuple(
                 sum(chips) if i == live[0] else 0 for i in range(len(chips))
             )
         else:
             scores = {i: self._rules.evaluate(self._holes[i], self.board) for i in live}
-            self.awards = payouts(chips, scores, self._button)
-        for seat, award in zip(self._seats, self.awards):
+            awards = payouts(chips, scores, self._button)
+        for seat, award in zip(self._seats, awards):
             seat.stack += award
+        self._awards = awards

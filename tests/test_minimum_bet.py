@@ -14,7 +14,7 @@ class MinimumBetTests(unittest.TestCase):
         view = hand.view()
         action = self.agent.choose_action(view)
         self.assertEqual(action, Action(expected))
-        hand.act(view.seat, action)
+        hand.act(view.seat, action, decision_id=view.decision_id)
 
     def test_matches_big_blind_then_checks_to_showdown(self) -> None:
         hand = Hand((100, 100, 100), small_blind=3, big_blind=6, seed=1)
@@ -31,16 +31,16 @@ class MinimumBetTests(unittest.TestCase):
 
     def test_calls_preflop_raise_and_postflop_bet(self) -> None:
         hand = Hand(seed=2)
-        hand.act(0, Action(ActionType.RAISE, 10))
+        hand.act(0, Action(ActionType.RAISE, 10), decision_id=hand.view().decision_id)
         self.play(hand, ActionType.CALL)
         self.play(hand, ActionType.CHECK)
-        hand.act(0, Action(ActionType.BET, 15))
+        hand.act(0, Action(ActionType.BET, 15), decision_id=hand.view().decision_id)
         self.play(hand, ActionType.CALL)
         self.assertEqual(hand.view().contributions, (25, 25))
 
     def test_calls_all_in_with_short_stack(self) -> None:
         hand = Hand((100, 7), seed=3)
-        hand.act(0, Action(ActionType.RAISE, 100))
+        hand.act(0, Action(ActionType.RAISE, 100), decision_id=hand.view().decision_id)
         self.assertEqual(hand.view().legal.call_cost, 5)
         self.play(hand, ActionType.CALL)
         self.assertTrue(hand.finished)

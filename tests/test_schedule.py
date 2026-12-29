@@ -36,7 +36,7 @@ class ScheduleTests(unittest.TestCase):
             self.assertEqual(view.legal.min_target, 2 * bb)
             with self.assertRaises(ValueError):
                 table.next_hand()
-            hand.act(view.seat, Action(ActionType.FOLD))
+            hand.act(view.seat, Action(ActionType.FOLD), decision_id=view.decision_id)
             self.assertEqual(sum(hand.stacks), 400)
         self.assertEqual(settings.ante, 0)
 
@@ -73,8 +73,12 @@ class ScheduleTests(unittest.TestCase):
         table = Table(
             TableSettings(stacks=(1, 20, 20), ante_interval=1, ante_step=100), seed=1
         )
-        table.hand.act(0, Action(ActionType.FOLD))
-        table.hand.act(1, Action(ActionType.FOLD))
+        table.hand.act(
+            0, Action(ActionType.FOLD), decision_id=table.hand.view().decision_id
+        )
+        table.hand.act(
+            1, Action(ActionType.FOLD), decision_id=table.hand.view().decision_id
+        )
         self.assertEqual(table.next_hand().settings.stacks, (1, 19, 21))
         self.assertTrue(table.hand.finished)
         self.assertEqual(sum(table.hand.stacks), 41)

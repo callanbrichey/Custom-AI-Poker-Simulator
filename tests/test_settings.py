@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 from typing import Any
 
 from poker.engine import Hand
@@ -47,9 +48,9 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(error.exception.field, field)
 
     def test_default_matches_legacy(self) -> None:
-        self.assertEqual(
-            Hand(seed=3).view(), Hand(settings=TableSettings(), seed=3).view()
-        )
+        legacy = Hand(seed=3).view()
+        configured = Hand(settings=TableSettings(), seed=3).view()
+        self.assertEqual(legacy, replace(configured, decision_id=legacy.decision_id))
 
     def test_partial_antes_and_side_pots(self) -> None:
         for mode in BettingLimit:
@@ -58,9 +59,10 @@ class SettingsTests(unittest.TestCase):
             )
             self.assertEqual(hand.view().contributions, (1, 4, 5))
             self.assertEqual(hand.view().legal.call_cost, 1)
-            hand.act(1, CALL)
+            hand.act(1, CALL, decision_id=hand.view().decision_id)
             while not hand.finished:
-                hand.act(hand.view().seat, CHECK)
+                view = hand.view()
+                hand.act(view.seat, CHECK, decision_id=view.decision_id)
             self.assertLessEqual(hand.stacks[0], 3)
             self.assertEqual(sum(hand.stacks), 41)
             short = Hand(settings=TableSettings(stacks=(1, 2), ante=5, limit=mode))
@@ -72,11 +74,13 @@ class SettingsTests(unittest.TestCase):
         before = hand.view()
         self.assertEqual(before.legal.max_target, 6)
         with self.assertRaises(ValueError):
-            hand.act(0, Action(ActionType.RAISE, 7))
+            hand.act(
+                0, Action(ActionType.RAISE, 7), decision_id=hand.view().decision_id
+            )
         self.assertEqual(hand.view(), before)
-        hand.act(0, Action(ActionType.RAISE, 6))
+        hand.act(0, Action(ActionType.RAISE, 6), decision_id=hand.view().decision_id)
         self.assertEqual(hand.view().legal.max_target, 18)
-        hand.act(1, CALL)
+        hand.act(1, CALL, decision_id=hand.view().decision_id)
         self.assertEqual(hand.view().legal.max_target, 12)
 
     def test_fixed_sizes_cap_and_street_reset(self) -> None:
@@ -84,13 +88,17 @@ class SettingsTests(unittest.TestCase):
         for target in (4, 6, 8):
             v = hand.view()
             self.assertEqual((v.legal.min_target, v.legal.max_target), (target, target))
-            hand.act(v.seat, Action(ActionType.RAISE, target))
+            hand.act(
+                v.seat, Action(ActionType.RAISE, target), decision_id=v.decision_id
+            )
         self.assertNotIn(ActionType.RAISE, hand.view().legal.kinds)
-        hand.act(1, CALL)
+        hand.act(1, CALL, decision_id=hand.view().decision_id)
         for size in (2, 4, 4):
             self.assertEqual(hand.view().legal.max_target, size)
-            hand.act(1, Action(ActionType.BET, size))
-            hand.act(0, CALL)
+            hand.act(
+                1, Action(ActionType.BET, size), decision_id=hand.view().decision_id
+            )
+            hand.act(0, CALL, decision_id=hand.view().decision_id)
         self.assertTrue(hand.finished)
 
     def test_fixed_short_raise_threshold(self) -> None:
@@ -102,5 +110,7 @@ class SettingsTests(unittest.TestCase):
                     limit=BettingLimit.FIXED_LIMIT,
                 )
             )
-            hand.act(0, Action(ActionType.RAISE, stack))
+            hand.act(
+                0, Action(ActionType.RAISE, stack), decision_id=hand.view().decision_id
+            )
             self.assertEqual(hand.view().legal.min_target, target)

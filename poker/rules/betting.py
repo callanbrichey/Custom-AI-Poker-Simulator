@@ -8,10 +8,17 @@ class BettingRound:
     """Track each seat's last decision to handle cumulative short all-ins."""
 
     def __init__(
-        self, seats: list[Seat], first: int, settings: TableSettings, *, street: int
+        self,
+        seats: list[Seat],
+        first: int,
+        settings: TableSettings,
+        *,
+        street: int,
+        blind_shortfall: int = 0,
     ):
         self.seats = seats
         self.limit = settings.limit
+        self._blind_shortfall = blind_shortfall
         self.price = settings.big_blind if street == 0 else 0
         self.min_raise = settings.big_blind
         if self.limit is BettingLimit.FIXED_LIMIT and street >= 2:
@@ -64,7 +71,8 @@ class BettingRound:
             if self.limit is BettingLimit.POT_LIMIT:
                 # Raise by at most the pot after calling, including dead money.
                 pot = sum(s.contribution for s in self.seats)
-                high = min(total, self.price + pot + cost)
+                # Poker TDA 56B counts full blinds for preflop raises only.
+                high = min(total, self.price + pot + cost + self._blind_shortfall)
             elif fixed:
                 # Complete a short wager below half a bet to the next full level.
                 low = high = min(total, self.full_price + self.min_raise)
