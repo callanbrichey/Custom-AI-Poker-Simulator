@@ -7,10 +7,18 @@ from typing import Protocol, Sequence
 from .cards import Card, Deck
 from .rules import TexasHoldem
 from .rules.betting import BettingRound
-from .rules.pots import payouts
+from .rules.pots import payouts, uncalled_refunds
 from .rules.ranking import HandValue
 from .settings import SettingsError, TableSettings
-from .state import Action, PlayerView, Seat
+from .state import (
+    Action,
+    ActionType,
+    HandResult,
+    PlayedAction,
+    PlayerView,
+    Seat,
+    ViewerSnapshot,
+)
 
 # Process-wide so delayed responses cannot match the opening of another hand.
 _decision_ids = count(1)
@@ -85,6 +93,8 @@ class Hand:
         self._street = 0
         self._board: list[Card] = []
         self._awards: tuple[int, ...] | None = None
+        self._result: HandResult | None = None
+        self._actions: list[PlayedAction] = []
         self._lock = Lock()
         self._decision_id = next(_decision_ids)
         self._deck.shuffle()
@@ -135,6 +145,29 @@ class Hand:
         with self._lock:
             return self._snapshot()
 
+    def snapshot(self, viewer: int) -> ViewerSnapshot:
+        with self._lock:
+            if type(viewer) is not int or not 0 <= viewer < len(self._seats):
+                raise ValueError("Invalid viewer seat")
+            actor = self._round.actor
+            return ViewerSnapshot(
+                button=self._button,
+                street=self._streets[self._street][0],
+                actor=actor,
+                hole=self._holes[viewer],
+                board=self.board,
+                stacks=self.stacks,
+                bets=tuple(s.bet for s in self._seats),
+                pot=(
+                    sum(self._result.payouts)
+                    if self._result
+                    else sum(s.contribution for s in self._seats)
+                ),
+                actions=tuple(self._actions),
+                decision=self._snapshot() if actor == viewer else None,
+                result=self._result,
+            )
+
     def _snapshot(self) -> PlayerView:
         i = self._round.actor
         if i is None:
@@ -158,7 +191,14 @@ class Hand:
         with self._lock:
             if type(decision_id) is not int or decision_id != self._decision_id:
                 raise ValueError("Stale decision")
+            before = self.stacks
             self._round.act(seat, action)
+            amount = action.amount
+            if action.kind is ActionType.CALL:
+                amount = before[seat] - self._seats[seat].stack
+            self._actions.append(
+                PlayedAction(self._streets[self._street][0], seat, action.kind, amount)
+            )
             self._decision_id = next(_decision_ids)
             self._advance()
 
@@ -180,13 +220,28 @@ class Hand:
 
     def _settle(self, live: list[int]) -> None:
         chips = tuple(s.contribution for s in self._seats)
+        refunds = uncalled_refunds(chips)
+        matched = tuple(c - r for c, r in zip(chips, refunds))
+        scores: dict[int, HandValue] = {}
         if len(live) == 1:
-            awards = tuple(
-                sum(chips) if i == live[0] else 0 for i in range(len(chips))
+            winnings = tuple(
+                sum(matched) if i == live[0] else 0 for i in range(len(chips))
             )
         else:
             scores = {i: self._rules.evaluate(self._holes[i], self.board) for i in live}
-            awards = payouts(chips, scores, self._button)
+            winnings = payouts(matched, scores, self._button)
+        awards = tuple(w + r for w, r in zip(winnings, refunds))
+        self._result = HandResult(
+            reason="showdown" if scores else "fold",
+            winners=tuple(i for i, amount in enumerate(winnings) if amount),
+            revealed=tuple(
+                hole if i in scores else None for i, hole in enumerate(self._holes)
+            ),
+            values=tuple(scores.get(i) for i in range(len(chips))),
+            payouts=winnings,
+            refunds=refunds,
+            net=tuple(a - c for a, c in zip(awards, chips)),
+        )
         for seat, award in zip(self._seats, awards):
             seat.stack += award
         self._awards = awards

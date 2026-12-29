@@ -114,7 +114,9 @@ class HandTests(unittest.TestCase):
                 self.assertEqual((view.street, view.seat), (name, seat))
                 self.assertEqual(view.board, board[:count])
                 self.assertEqual(view.bets, (0, 0))
-                self.assertEqual(view.legal.kinds, {ActionType.CHECK, ActionType.BET})
+                self.assertEqual(
+                    view.legal.kinds, {ActionType.FOLD, ActionType.CHECK, ActionType.BET}
+                )
                 hand.act(seat, CHECK, decision_id=hand.view().decision_id)
         self.assertTrue(hand.finished)
         self.assertEqual(opening.board, ())

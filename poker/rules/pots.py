@@ -3,6 +3,12 @@
 from .ranking import HandValue
 
 
+def uncalled_refunds(contributions: tuple[int, ...]) -> tuple[int, ...]:
+    """Only the portion above the second-largest contribution is unmatched."""
+    cap = sorted(contributions)[-2]
+    return tuple(max(0, chips - cap) for chips in contributions)
+
+
 def payouts(
     contributions: tuple[int, ...], scores: dict[int, HandValue], button: int
 ) -> tuple[int, ...]:

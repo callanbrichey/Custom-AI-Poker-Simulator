@@ -52,7 +52,7 @@ class BettingRound:
             raise ValueError("Betting round is over")
         seat = self.seats[i]
         cost = min(self.price - seat.bet, seat.stack)
-        kinds = {ActionType.FOLD, ActionType.CALL} if cost else {ActionType.CHECK}
+        kinds = {ActionType.FOLD, ActionType.CALL if cost else ActionType.CHECK}
         last = self.acted_at[i]
         fixed = self.limit is BettingLimit.FIXED_LIMIT
         threshold = (self.min_raise + 1) // 2 if fixed else self.min_raise

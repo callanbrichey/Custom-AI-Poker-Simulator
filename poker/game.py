@@ -13,13 +13,19 @@ class Table:
     seat_ids maps each current hand seat to its original player index.
     """
 
-    def __init__(self, settings: TableSettings, *, seed: int | None = None):
-        self._settings = settings
+    def __init__(self, settings: TableSettings | Hand, *, seed: int | None = None):
+        """Start from settings or continue an already dealt first hand."""
         self._rng = make_rng(seed)
+        if isinstance(settings, Hand):
+            self._hand = settings
+            self._settings = settings.settings
+            self._button = settings.snapshot(0).button
+        else:
+            self._settings = settings
+            self._button = 0
+            self._hand = Hand(settings=settings, seed=self._rng.getrandbits(64))
         self._hand_number = 1
-        self._seat_ids = tuple(range(len(settings.stacks)))
-        self._button = 0
-        self._hand = Hand(settings=settings, seed=self._rng.getrandbits(64))
+        self._seat_ids = tuple(range(len(self._settings.stacks)))
 
     @property
     def hand(self) -> Hand:

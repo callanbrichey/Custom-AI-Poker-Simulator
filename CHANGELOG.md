@@ -1,8 +1,23 @@
 # Changelog
 
+## v0.0.2-alpha.2 — Current development build · 2026-12-28
+
+- Added a Home screen with original card and chip artwork. The version appears only on Home.
+- Added browser setup for 2–8 players, equal or individual stacks, no-limit, pot-limit and fixed-limit betting, blinds, antes and independent increases by hand count.
+- Added **Next hand** to carry stacks forward, rotate blinds and remove eliminated players. **Play again** restores the original settings and restarts the schedules. **Home** lets players change settings between hands.
+- Made **Fold** available on every decision, including when checking is free. The action bar shows **Max** for capped wagers and a single amount when the engine allows only one target.
+- Added the Windows double-click launcher and [PowerShell instructions](README.md#vs-code-on-windows-with-anaconda).
+- Expanded tests for seat changes, private cards, setup validation, short stacks, rematches and scheduled increases. See [remaining alpha work](TODO.md#remaining-alpha-work).
+
+## v0.0.2-alpha.1 — First playable browser hand
+
+- Added a local Flask server and responsive HTML, CSS and JavaScript table. Run `python -m poker` to open the game.
+- Connected legal actions and automatic Minimum Bettor turns to the engine. Added refresh recovery, decision IDs for browser submissions and checks on local requests.
+- Added a fixed human perspective and hand results showing revealed hands, contested payouts, uncalled refunds and net changes.
+
 ## v0.0.1-alpha.1 — 2026-12-28
 
-The first alpha introduces the Python Texas Hold'em engine and **Minimum Bettor**, a predictable opponent for testing. Games run through Python. The browser interface is [planned for v0.0.2-alpha.1](TODO.md#ui-milestones).
+The first alpha introduced the Python Texas Hold'em engine and **Minimum Bettor**, a predictable opponent for testing. This version ran through Python.
 
 ### Game engine
 

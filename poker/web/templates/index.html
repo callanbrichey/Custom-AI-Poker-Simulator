@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="request-token" content="{{ token }}">
+  <title>Texas Hold'em</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/table.css">
+  <script defer src="/static/table.js"></script>
+</head>
+<body>
+  <main id="lobby" hidden>
+    <div class="rail">
+      <div class="felt">
+        <section id="home" aria-label="Home">
+          {% include "emblem.html" %}
+          <h1><span>Texas</span>Hold'em</h1>
+          <button id="start">Start Game</button>
+          <button id="resume" hidden>Back to result</button>
+        </section>
+        <form id="setup" hidden>
+          <h2>Table setup</h2>
+          {% macro number(key, title, minimum=1) %}
+          <label>{{ title }}
+            <input id="{{ key }}" name="{{ key }}" type="number" min="{{ minimum }}"
+                   value="{{ defaults[key] }}" required inputmode="numeric">
+          </label>
+          {% endmacro %}
+          <div class="settings-row basics">
+            <label>Players
+              <select id="players" name="players">
+                {% for count in range(2, max_players + 1) %}
+                <option>{{ count }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label>Betting limit
+              <select id="limit" name="limit">
+                <option value="no_limit">No limit</option>
+                <option value="pot_limit">Pot limit</option>
+                <option value="fixed_limit">Fixed limit</option>
+              </select>
+            </label>
+            <label id="shared">Chips per player
+              <input id="chips" name="chips" type="number" min="1" value="{{ defaults.stacks[0] }}" required inputmode="numeric">
+            </label>
+          </div>
+          <label class="toggle"><input type="checkbox" id="individual">Set starting chips by seat</label>
+          <div id="stacks" hidden></div>
+          <div class="settings-row">
+            {{ number("small_blind", "Small blind") }}
+            {{ number("big_blind", "Big blind") }}
+            {{ number("ante", "Ante per player", 0) }}
+          </div>
+          <details id="schedule">
+            <summary>Blind and ante increases</summary>
+            <p>Each interval counts completed hands. Enter 0 to turn off an increase.</p>
+            <div class="settings-row">
+              {{ number("blind_interval", "Blinds every (hands)", 0) }}
+              {{ number("small_blind_step", "Add to small blind") }}
+              {{ number("big_blind_step", "Add to big blind") }}
+            </div>
+            <div class="settings-row">
+              {{ number("ante_interval", "Ante every (hands)", 0) }}
+              {{ number("ante_step", "Add to ante") }}
+            </div>
+          </details>
+          <div id="setup-error" role="alert"></div>
+          <button type="button" id="back">Back</button>
+          <button id="deal">Deal cards</button>
+        </form>
+      </div>
+    </div>
+    <footer id="version">v{{ version }} · dev</footer>
+  </main>
+  <main id="game" hidden>
+    <header>
+      <h1><span class="spade" aria-hidden="true"></span>Texas Hold'em</h1>
+      <div class="game">
+        <span id="number"></span><span id="mode"></span>
+        <span id="blinds" aria-label="Blinds"></span><span id="ante-display"></span>
+        <strong id="street"></strong>
+      </div>
+    </header>
+
+    <section class="rail" aria-label="Poker table">
+      <div class="felt">
+        <div id="opponents"></div>
+        <div class="center">
+          <div id="pot"></div>
+          <div id="board" class="cards" aria-label="Community cards"></div>
+        </div>
+        <div class="seat" id="human">
+          <div class="position"></div>
+          <div class="cards"></div>
+          <div class="name"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="Hand controls and result">
+      <div class="info">
+        <h2 id="status" role="status" tabindex="-1">Loading hand…</h2>
+        <div id="history"></div>
+        <button id="continue" hidden></button>
+      </div>
+      <form id="controls" hidden novalidate>
+        <div id="primary"></div>
+        <div id="wager">
+          <label for="amount"></label>
+          <input id="amount" inputmode="numeric" autocomplete="off" aria-describedby="bounds error">
+          <button type="button" id="min">Min</button>
+          <button type="button" id="all">All-in</button>
+          <button id="submit"></button>
+        </div>
+      </form>
+      <div id="result"></div>
+      <div id="error" role="alert"></div>
+      <button id="refresh" hidden>Refresh state</button>
+    </section>
+    <footer><span id="bounds"></span><button id="menu" hidden>Home</button></footer>
+  </main>
+</body>
+</html>

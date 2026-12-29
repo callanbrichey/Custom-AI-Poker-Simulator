@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from .cards import Card
+from .rules.ranking import HandValue
 
 
 class ActionType(Enum):
@@ -58,6 +59,46 @@ class PlayerView:
     @property
     def pot(self) -> int:
         return sum(self.contributions)
+
+
+@dataclass(frozen=True, slots=True)
+class PlayedAction:
+    """Call amounts are chips paid. Bets and raises are street totals."""
+
+    street: str
+    seat: int
+    kind: ActionType
+    amount: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class HandResult:
+    """Public accounting in seat order. Only showdown hands are revealed."""
+
+    reason: str
+    winners: tuple[int, ...]
+    revealed: tuple[tuple[Card, ...] | None, ...]
+    values: tuple[HandValue | None, ...]
+    payouts: tuple[int, ...]
+    refunds: tuple[int, ...]
+    net: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ViewerSnapshot:
+    """A fixed seat's perspective, including while another player acts."""
+
+    button: int
+    street: str
+    actor: int | None
+    hole: tuple[Card, ...]
+    board: tuple[Card, ...]
+    stacks: tuple[int, ...]
+    bets: tuple[int, ...]
+    pot: int
+    actions: tuple[PlayedAction, ...]
+    decision: PlayerView | None
+    result: HandResult | None
 
 
 @dataclass(slots=True)
