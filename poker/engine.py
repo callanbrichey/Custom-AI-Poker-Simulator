@@ -1,10 +1,11 @@
-"""Run one no-limit community-card hand without a UI or agent dependency."""
+"""Run one community-card hand without a UI or agent dependency."""
 
 from typing import Protocol, Sequence
 
 from .cards import Card, Deck
 from .rules import TexasHoldem
-from .rules.betting import NoLimitRound
+from .rules.betting import BettingRound
+from .settings import SettingsError, TableSettings
 from .rules.pots import payouts
 from .rules.ranking import HandValue
 from .state import Action, PlayerView, Seat
@@ -25,23 +26,42 @@ class Hand:
 
     def __init__(
         self,
-        stacks: Sequence[int] = (200, 200),
+        stacks: Sequence[int] | None = None,
         *,
         button: int = 0,
-        small_blind: int = 1,
-        big_blind: int = 2,
+        small_blind: int | None = None,
+        big_blind: int | None = None,
+        settings: TableSettings | None = None,
+        hand_number: int = 1,
         seed: int | None = None,
         rules: CommunityRules = TexasHoldem(),
     ):
+        if settings is None:
+            settings = TableSettings(
+                stacks=(200, 200) if stacks is None else tuple(stacks),
+                small_blind=1 if small_blind is None else small_blind,
+                big_blind=2 if big_blind is None else big_blind,
+            )
+        elif not isinstance(settings, TableSettings):
+            raise TypeError("Expected TableSettings")
+        elif any(x is not None for x in (stacks, small_blind, big_blind)):
+            raise ValueError("Supply settings or individual stacks and blinds")
+        settings = settings.for_hand(hand_number)
+        self._settings = settings
+        stacks = settings.stacks
         self._deck = Deck(seed=seed)
         self._streets = tuple(rules.streets)
         hole_count = rules.hole_count
         if type(hole_count) is not int or hole_count < 1:
             raise ValueError("Expected a positive number of hole cards")
-        if not self._streets or self._streets[0][1] != 0 or any(
-            type(count) is not int or count < 0 for _, count in self._streets
+        if (
+            not self._streets
+            or self._streets[0][1] != 0
+            or any(type(count) is not int or count < 0 for _, count in self._streets)
         ):
-            raise ValueError("Expected a card-free opening street and nonnegative counts")
+            raise ValueError(
+                "Expected a card-free opening street and nonnegative counts"
+            )
 
         # Reserve one burn card for every street after the opening round.
         reserved = sum(1 + count for _, count in self._streets[1:])
@@ -50,18 +70,13 @@ class Hand:
             raise ValueError("Deck too small for two players under these rules")
         n = len(stacks)
         if not 2 <= n <= capacity:
-            raise ValueError(f"Expected 2 to {capacity} players")
+            raise SettingsError("stacks", f"Expected 2 to {capacity} players")
         if type(button) is not int or not 0 <= button < n:
             raise ValueError("Invalid button seat")
-        if any(type(x) is not int or x <= 0 for x in (*stacks, small_blind, big_blind)):
-            raise ValueError("Stacks and blinds must be positive integer chips")
-        if small_blind >= big_blind:
-            raise ValueError("Small blind must be smaller than big blind")
 
         self._rules = rules
         self._seats = [Seat(stack) for stack in stacks]
         self._button = button
-        self._big_blind = big_blind
         self._street = 0
         self._board: list[Card] = []
         self.awards: tuple[int, ...] | None = None
@@ -69,7 +84,10 @@ class Hand:
 
         sb = button if n == 2 else (button + 1) % n
         bb = (sb + 1) % n
-        for i, blind in ((sb, small_blind), (bb, big_blind)):
+        for seat in self._seats:
+            seat.commit(min(settings.ante, seat.stack))
+            seat.bet = 0  # Antes fund the pot without reducing the price to call.
+        for i, blind in ((sb, settings.small_blind), (bb, settings.big_blind)):
             seat = self._seats[i]
             seat.commit(min(blind, seat.stack))
 
@@ -78,8 +96,12 @@ class Hand:
             for offset in range(1, n + 1):
                 holes[(button + offset) % n].append(self._deck.deal())
         self._holes = tuple(tuple(cards) for cards in holes)
-        self._round = NoLimitRound(self._seats, bb + 1, big_blind, preflop=True)
+        self._round = BettingRound(self._seats, bb + 1, settings, street=0)
         self._advance()
+
+    @property
+    def settings(self) -> TableSettings:
+        return self._settings
 
     @property
     def stacks(self) -> tuple[int, ...]:
@@ -127,8 +149,8 @@ class Hand:
             self._board.extend(self._deck.deal() for _ in range(count))
             for seat in self._seats:
                 seat.bet = 0
-            self._round = NoLimitRound(
-                self._seats, self._button + 1, self._big_blind, preflop=False
+            self._round = BettingRound(
+                self._seats, self._button + 1, self._settings, street=self._street
             )
 
     def _settle(self, live: list[int]) -> None:
